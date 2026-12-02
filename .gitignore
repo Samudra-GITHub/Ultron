@@ -8,6 +8,16 @@ next-env.d.ts
 npm-debug.log*
 
 # secrets: never commit
-.env
-.env.local
-.env.*.local
+.env*
+!.env.example
+
+# local tool state
+.claude/
+.impeccable/
+
+# recordings and python caches
+*.wav
+*.mp3
+*.pcm
+__pycache__/
+.venv/
