@@ -97,3 +97,26 @@ describe("GET /api/health", () => {
     expect(JSON.stringify(body)).not.toContain("secret-abc");
   });
 });
+
+describe.each([
+  ["chat", chat],
+  ["speech", speech],
+])("request guard on /api/%s", (name, route) => {
+  const url = `http://localhost:3000/api/${name}`;
+  const call = (headers: Record<string, string>) =>
+    route(new Request(url, { method: "POST", headers: { host: "localhost:3000", ...headers }, body: "{}" }));
+
+  it("403 on a foreign Origin", async () => {
+    expect((await call({ origin: "https://evil.example" })).status).toBe(403);
+  });
+  it("403 on a cross-site fetch", async () => {
+    expect((await call({ "sec-fetch-site": "cross-site" })).status).toBe(403);
+  });
+  it("429 after 30 calls a minute, even with a rotating x-forwarded-for", async () => {
+    const statuses: number[] = [];
+    for (let i = 0; i < 31; i++) statuses.push((await call({ "x-forwarded-for": `10.0.0.${i}` })).status);
+    expect(statuses.at(-1)).toBe(429);
+    // earlier calls in this file share the window, but the first few of this loop must still get through
+    expect(statuses[0]).toBe(400);
+  });
+});

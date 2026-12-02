@@ -325,7 +325,7 @@ cd voice-service; .\.venv\Scripts\python.exe -m pytest -q
 
 | Suite | Result at last run | What it exercises |
 | --- | --- | --- |
-| Vitest | 195 passed, 7 skipped | Fake microphone, wake detector, Gemini socket and `AudioContext`; two tests run the real SDK against a mocked network |
+| Vitest | 201 passed, 7 skipped | Fake microphone, wake detector, Gemini socket and `AudioContext`; two tests run the real SDK against a mocked network |
 | pytest | 203 passed | Real loopback socket with a fake microphone; some tests load the real wake model with synthetic audio |
 
 Results are from 2 December 2026 on Windows 11. The real-model Python tests skip if the model files have not been downloaded.
@@ -348,7 +348,8 @@ cd voice-service; .\.venv\Scripts\python.exe scripts\hardware_check.py --yes-ope
 
 - Permanent API keys stay on the server. `/api/health` reports only whether they are set.
 - The browser receives a single-use, short-lived Gemini token with model, voice, prompt and tools locked.
-- `/api/voice/*` rejects cross-site requests; token minting is rate limited.
+- `/api/voice/*`, `/api/chat` and `/api/speech` reject cross-site browser requests.
+- Token minting is limited to 10 per minute per client address header; chat and speech to 30 per minute each, shared by all callers. Limits are held in memory.
 - The voice service binds to `127.0.0.1` only and requires a per-launch secret, with host and origin checks, lockout, size and rate limits, and strict message validation.
 - Wake word is off by default. In standby the service sends no audio frames.
 - Model files are refused if they differ from their pinned hash. The hashes were recorded on first download over HTTPS, because the release publishes no digests.
@@ -356,8 +357,8 @@ cd voice-service; .\.venv\Scripts\python.exe scripts\hardware_check.py --yes-ope
 **Not in place**
 
 - There is **no user authentication**. Do not expose this application to a network or the internet.
-- `/api/chat` and `/api/speech` have no origin check and no rate limit. While the server runs, a request reaching them can spend your API quota.
-- The cross-site checks on voice routes are request-forgery protection, not authentication.
+- Non-browser clients that can reach the server are still accepted. The rate limits slow them down but do not stop them from spending your API quota.
+- The cross-site checks are request-forgery protection, not authentication.
 - Malware already running as your Windows user is outside the threat model.
 
 **Where your data goes**
