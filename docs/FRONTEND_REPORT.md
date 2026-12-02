@@ -1,5 +1,7 @@
 # ULTRON frontend: progress report
 
+> Dated snapshot, written before publication. Parts are superseded (for example, the browser wake word was removed and the backend is now committed); see the root [README](../README.md).
+
 Branch: `feat/ultron-ui` (nothing merged into `main`). Date: 2026-12-02.
 Scope of this session: the frontend only. Backend, wake word, Gemini Live and the desktop shell belong to the other session.
 
