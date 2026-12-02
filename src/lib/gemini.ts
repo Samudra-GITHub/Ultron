@@ -1,13 +1,7 @@
 import { ApiError, GoogleGenAI } from "@google/genai";
 import { getGeminiConfig } from "./config";
+import { buildSystemInstruction } from "./persona/system-instruction";
 import type { ChatMessage } from "@/types/chat";
-
-export const SYSTEM_INSTRUCTION = `You are ULTRON, the user's personal AI assistant.
-Personality: intelligent, confident, witty, slightly dramatic, and genuinely helpful.
-Style: natural spoken-style replies, usually 1-4 sentences unless the user asks for depth. No markdown headings or bullet spam; replies may be read aloud.
-Language: reply in the language the user writes in. Support English and Hinglish (Hindi written in Latin script) and match the user's mix.
-Address the user as "Boss" only occasionally, never in every sentence.
-Be honest. If you do not know something, say so rather than inventing facts.`;
 
 export class ChatServiceError extends Error {
   constructor(
@@ -47,7 +41,7 @@ export async function generateReply(message: string, history: ChatMessage[]): Pr
     const res = await ai.models.generateContent({
       model,
       contents,
-      config: { systemInstruction: SYSTEM_INSTRUCTION, temperature: 0.9, maxOutputTokens: 1024 },
+      config: { systemInstruction: buildSystemInstruction({ channel: "text" }), temperature: 0.9, maxOutputTokens: 1024 },
     });
     const reply = res.text?.trim();
     if (!reply) {
