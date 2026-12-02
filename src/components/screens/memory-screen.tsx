@@ -34,7 +34,7 @@ export function MemoryScreen() {
   return (
     <ScreenShell
       eyebrow="Memory"
-      title="What ULTRON remembers"
+      title="Intelligence archive"
       lead="A local log of this browser's conversations. Pin what matters, delete what doesn't. Durable long-term memory is handled by the backend."
       actions={
         <div className="flex gap-2">
@@ -89,8 +89,8 @@ export function MemoryScreen() {
             [
               ["all", `All ${memory.length}`],
               ["pinned", `Pinned ${pinned}`],
-              ["user", "You"],
-              ["model", "ULTRON"],
+              ["user", "Commands"],
+              ["model", "Responses"],
             ] as [MemoryFilter, string][]
           ).map(([v, label]) => (
             <button key={v} type="button" role="radio" aria-checked={filter === v} data-on={filter === v} onClick={() => setFilter(v)}>
@@ -103,7 +103,7 @@ export function MemoryScreen() {
       {!entries.length ? (
         <div className="empty">
           <div className="empty-mark" aria-hidden />
-          <p className="font-display text-lg text-ink">{memory.length ? "No matches" : "Nothing remembered yet"}</p>
+          <p className="panel-title">{memory.length ? "No matches" : "Nothing remembered yet"}</p>
           <p className="mt-1 max-w-sm text-sm text-mute">
             {memory.length ? "Try a different search or filter." : "Every message you exchange with ULTRON is logged here, on this device only."}
           </p>
@@ -131,7 +131,7 @@ export function MemoryScreen() {
                         {clock(e.ts)}
                       </time>
                       <div className="min-w-0 flex-1">
-                        <div className="ledger-who">{e.role === "user" ? "You" : "ULTRON"}</div>
+                        <div className="ledger-who">{e.role === "user" ? "Command" : "ULTRON response"}{e.pinned ? " · retained" : ""}</div>
                         <p className="whitespace-pre-wrap break-words text-[15px] leading-relaxed text-ink">{e.text}</p>
                       </div>
                       <div className="ledger-actions">

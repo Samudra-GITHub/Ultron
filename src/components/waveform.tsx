@@ -32,6 +32,7 @@ export function Waveform({ engine, state, source = "auto", reducedMotion, classN
     const smooth = new Float32Array(BARS);
     let raf = 0;
     let lastPush = 0;
+    let shown = "";
 
     const resize = () => {
       const dpr = Math.min(2, window.devicePixelRatio || 1);
@@ -45,8 +46,8 @@ export function Waveform({ engine, state, source = "auto", reducedMotion, classN
     ro.observe(canvas);
 
     const css = getComputedStyle(document.documentElement);
-    const red = css.getPropertyValue("--color-ultron").trim() || "#ff3046";
-    const cyan = css.getPropertyValue("--color-signal").trim() || "#5cc8d7";
+    const red = css.getPropertyValue("--color-ultron").trim() || "#ff3b35";
+    const amber = css.getPropertyValue("--color-amber").trim() || "#ffb36a";
 
     const draw = (now: number) => {
       const w = canvas.clientWidth;
@@ -56,6 +57,14 @@ export function Waveform({ engine, state, source = "auto", reducedMotion, classN
       const src = source === "auto" ? (st === "SPEAKING" ? "output" : "input") : source;
       const levels = engine.getLevels();
       const level = src === "input" ? levels.input : levels.output;
+
+      // Old audio must not linger after the signal changes or output is interrupted.
+      const signal = st === "INTERRUPTED" ? "cut" : src;
+      if (signal !== shown) {
+        shown = signal;
+        hist.fill(0);
+        smooth.fill(0);
+      }
       const hasSpectrum = engine.getSpectrum(src, bins);
 
       if (hasSpectrum) {
@@ -74,18 +83,16 @@ export function Waveform({ engine, state, source = "auto", reducedMotion, classN
         for (let i = 0; i < BARS; i++) smooth[i] = (smooth[i] ?? 0) + ((hist[i] ?? 0) - (smooth[i] ?? 0)) * 0.4;
       }
 
-      const gap = 3;
-      const bw = Math.max(1.5, (w - gap * (BARS - 1)) / BARS);
+      const gap = 2;
+      const bw = Math.max(1, (w - gap * (BARS - 1)) / BARS);
       const mid = h / 2;
-      g.fillStyle = src === "input" ? cyan : red;
+      g.fillStyle = src === "input" ? amber : red;
       for (let i = 0; i < BARS; i++) {
         const fromCentre = 1 - Math.abs(i - BARS / 2) / (BARS / 2);
         const v = hasSpectrum ? (smooth[i] ?? 0) * (0.55 + fromCentre * 0.6) : (smooth[i] ?? 0) * (0.6 + fromCentre * 0.4);
         const bh = Math.max(2, v * h * 0.95);
         g.globalAlpha = 0.25 + Math.min(0.75, v * 1.3);
-        g.beginPath();
-        g.roundRect(i * (bw + gap), mid - bh / 2, bw, bh, bw / 2);
-        g.fill();
+        g.fillRect(i * (bw + gap), mid - bh / 2, bw, bh);
       }
       g.globalAlpha = 1;
       if (!reducedMotion) raf = requestAnimationFrame(draw);

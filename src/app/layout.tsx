@@ -1,9 +1,9 @@
 import type { Metadata, Viewport } from "next";
-import { Inter, JetBrains_Mono, Space_Grotesk } from "next/font/google";
+import { Barlow_Condensed, Inter, JetBrains_Mono } from "next/font/google";
 import "./globals.css";
 
 const inter = Inter({ subsets: ["latin"], variable: "--font-inter" });
-const display = Space_Grotesk({ subsets: ["latin"], variable: "--font-space", weight: ["400", "500", "600"] });
+const display = Barlow_Condensed({ subsets: ["latin"], variable: "--font-condensed", weight: ["500", "600", "700"] });
 const mono = JetBrains_Mono({ subsets: ["latin"], variable: "--font-jb", weight: ["400", "500"] });
 
 export const metadata: Metadata = {
@@ -11,7 +11,7 @@ export const metadata: Metadata = {
   description: "Personal AI voice assistant.",
 };
 
-export const viewport: Viewport = { themeColor: "#08090D", colorScheme: "dark" };
+export const viewport: Viewport = { themeColor: "#070606", colorScheme: "dark" };
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return (

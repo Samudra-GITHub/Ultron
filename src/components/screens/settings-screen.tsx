@@ -14,8 +14,8 @@ export function SettingsScreen() {
 
   return (
     <ScreenShell
-      eyebrow="Settings"
-      title="Make it yours"
+      eyebrow="Configuration"
+      title="Machine configuration"
       lead="Display and privacy preferences. Voice, language and wake-word settings live in Voice Studio."
     >
       <div className="grid gap-5 lg:grid-cols-2">
@@ -42,10 +42,10 @@ export function SettingsScreen() {
               { value: "full", label: "Full" },
               { value: "reduced", label: "Reduced" },
             ]}
-            hint={reducedMotion ? "Reduced motion is active: the core holds still and shows state through light." : "Full motion: rotating rings, reactive particles, parallax."}
+            hint={reducedMotion ? "Reduced motion is active: the reactor holds still and shows state through aperture and light." : "Full motion: rotating rings, scan beam, parallax."}
           />
           <Segmented
-            label="Core particle density"
+            label="Reactor particle density"
             value={ui.particles}
             onChange={(particles) => updateUi({ particles })}
             options={[
@@ -57,7 +57,7 @@ export function SettingsScreen() {
           />
           <Toggle
             label="Pointer parallax"
-            description="The core's layers shift with your cursor."
+            description="The reactor's layers shift with your cursor."
             checked={ui.parallax}
             onChange={(parallax) => updateUi({ parallax })}
             disabled={reducedMotion}
@@ -72,7 +72,7 @@ export function SettingsScreen() {
 
         <Panel eyebrow="Data" title="Privacy and storage">
           <p className="py-2 text-[13px] leading-relaxed text-mute">
-            Settings and the memory log are stored in this browser only. API keys are never stored here. The shield on the Core
+            Settings and the memory log are stored in this browser only. API keys are never stored here. The shield on the Command
             screen explains where audio goes with the engine you are using.
           </p>
           <div className="space-y-3 py-3">

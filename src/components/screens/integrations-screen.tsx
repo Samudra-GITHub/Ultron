@@ -121,7 +121,7 @@ export function IntegrationsScreen() {
   return (
     <ScreenShell
       eyebrow="Integrations"
-      title="Everything ULTRON is wired to"
+      title="Connected systems"
       lead="Live status of each service. Keys never reach the browser; this page only knows whether they are set."
       actions={
         <button type="button" className="chip-btn" onClick={refreshHealth} disabled={health === "checking"}>
@@ -134,13 +134,14 @@ export function IntegrationsScreen() {
           <motion.li
             key={r.id}
             className="row"
+            data-tone={r.tone}
             initial={reducedMotion ? false : { opacity: 0, y: 12 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ delay: reducedMotion ? 0 : i * 0.05, duration: 0.35, ease: [0.16, 1, 0.3, 1] }}
           >
             <div className="row-head">
               <div>
-                <h2 className="font-display text-lg font-medium tracking-tight text-ink">{r.name}</h2>
+                <h2 className="panel-title">{r.name}</h2>
                 <div className="eyebrow mt-0.5">{r.role}</div>
               </div>
               <StatusChip tone={r.tone}>{r.status}</StatusChip>

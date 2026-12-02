@@ -1,26 +1,27 @@
 "use client";
 
-import { motion } from "framer-motion";
-import { useEffect, useId, useMemo, useRef } from "react";
+// The reactor. Each mechanical ring is its own SVG layer so rotation is a compositor transform, not a repaint.
+// Ring markings, particles and the scan beam are decorative. The radial bars and core swell follow real
+// engine audio levels only.
+import { useEffect, useMemo, useRef, type ReactNode } from "react";
 import type { VoiceEngine, VoiceState } from "@/contracts/voice";
 import type { ParticleDensity } from "@/state/settings";
 
 interface Target {
   speed: number; // rotation multiplier
-  glow: number; // ambient red light 0..1
-  orb: number; // orb base scale
-  accent: number; // 0 = red-led, 1 = cyan-led
-  spread: number; // ring radius multiplier
+  glow: number; // internal illumination 0..1
+  iris: number; // 0 closed .. 1 open
+  beam: number; // scan beam opacity
 }
 
 const TARGETS: Record<VoiceState, Target> = {
-  STANDBY: { speed: 0.3, glow: 0.32, orb: 0.9, accent: 0.15, spread: 1 },
-  WAKE_DETECTED: { speed: 3.4, glow: 1, orb: 1.08, accent: 0.6, spread: 1.05 },
-  LISTENING: { speed: 0.85, glow: 0.55, orb: 0.95, accent: 1, spread: 0.97 },
-  THINKING: { speed: 3, glow: 0.8, orb: 0.92, accent: 0.35, spread: 1 },
-  SPEAKING: { speed: 1.25, glow: 1, orb: 1, accent: 0.1, spread: 1.02 },
-  INTERRUPTED: { speed: -2.2, glow: 0.7, orb: 0.88, accent: 0.5, spread: 0.94 },
-  ERROR: { speed: 0.04, glow: 0.22, orb: 0.72, accent: 0, spread: 0.98 },
+  STANDBY: { speed: 0.3, glow: 0.34, iris: 0.34, beam: 0.35 },
+  WAKE_DETECTED: { speed: 1.6, glow: 0.9, iris: 1, beam: 0.9 },
+  LISTENING: { speed: 0.8, glow: 0.7, iris: 1, beam: 0.8 },
+  THINKING: { speed: 1.5, glow: 0.68, iris: 0.56, beam: 0.55 },
+  SPEAKING: { speed: 0.9, glow: 0.9, iris: 0.86, beam: 0.25 },
+  INTERRUPTED: { speed: 0.25, glow: 0.26, iris: 0.22, beam: 0 },
+  ERROR: { speed: 0.06, glow: 0.28, iris: 0.14, beam: 0 },
 };
 
 const ARIA: Record<VoiceState, string> = {
@@ -33,46 +34,65 @@ const ARIA: Record<VoiceState, string> = {
   ERROR: "ULTRON hit a fault. Activate to retry.",
 };
 
-const COUNTS: Record<ParticleDensity, number> = { low: 20, medium: 40, high: 70 };
+const COUNTS: Record<ParticleDensity, number> = { low: 24, medium: 48, high: 84 };
+const BARS = 72;
+const C = 300;
 
-// Deterministic so server and client markup match.
+// ---------- geometry (rounded so server and client markup match) ----------
+const r2 = (n: number) => Math.round(n * 100) / 100;
+const at = (r: number, deg: number): [number, number] => {
+  const a = ((deg - 90) * Math.PI) / 180;
+  return [r2(C + r * Math.cos(a)), r2(C + r * Math.sin(a))];
+};
+const pt = (r: number, deg: number) => at(r, deg).join(" ");
+const arc = (r: number, a0: number, a1: number) => `M${pt(r, a0)}A${r} ${r} 0 ${a1 - a0 > 180 ? 1 : 0} 1 ${pt(r, a1)}`;
+const sector = (r0: number, r1: number, a0: number, a1: number) => {
+  const big = a1 - a0 > 180 ? 1 : 0;
+  return `M${pt(r1, a0)}A${r1} ${r1} 0 ${big} 1 ${pt(r1, a1)}L${pt(r0, a1)}A${r0} ${r0} 0 ${big} 0 ${pt(r0, a0)}Z`;
+};
+const ticks = (count: number, r0: number, r1: number, every = 0, rLong = r0) =>
+  Array.from({ length: count }, (_, i) => {
+    const a = (i * 360) / count;
+    return `M${pt(every && i % every === 0 ? rLong : r0, a)}L${pt(r1, a)}`;
+  }).join("");
+const range = (n: number) => Array.from({ length: n }, (_, i) => i);
+
 function makeParticles(n: number) {
   let s = 1337;
   const rnd = () => ((s = (Math.imul(s, 1664525) + 1013904223) >>> 0) / 4294967296);
-  const bands: [number, number][] = [
-    [90, 116],
-    [126, 156],
-    [164, 196],
-  ];
-  return bands.map(([lo, hi], b) => {
-    const count = Math.round((n * (b === 0 ? 0.25 : b === 1 ? 0.35 : 0.4)));
-    return Array.from({ length: count }, () => {
-      const a = rnd() * Math.PI * 2;
-      const r = lo + rnd() * (hi - lo);
-      return {
-        x: +(200 + r * Math.cos(a)).toFixed(2),
-        y: +(200 + r * Math.sin(a)).toFixed(2),
-        size: +(0.7 + rnd() * 1.7).toFixed(2),
-        delay: +(rnd() * 4).toFixed(2),
-        cyan: rnd() > 0.62,
-      };
-    });
+  return range(n).map(() => {
+    const [x, y] = at(rnd() > 0.5 ? 200 : 188, rnd() * 360);
+    return { x, y, size: r2(0.8 + rnd() * 1.6), delay: r2(rnd() * 5) };
   });
 }
 
-// per-layer: parallax depth (px), level reaction (scale per 1.0 level), rotation deg/s
+// per layer: rotation deg/s at speed 1, parallax depth in px
 const LAYERS = {
-  tick: { depth: 3, react: 0.012, rot: 3.5 },
-  arcs: { depth: 6, react: 0.025, rot: -8 },
-  nodes: { depth: 9, react: 0.03, rot: 13 },
-  band: { depth: 12, react: 0.045, rot: -24 },
-  hex: { depth: 15, react: 0.05, rot: 6 },
-  p0: { depth: 18, react: 0.06, rot: 20 },
-  p1: { depth: 11, react: 0.04, rot: -12 },
-  p2: { depth: 5, react: 0.02, rot: 7 },
-  orb: { depth: 22, react: 0.2, rot: 0 },
+  housing: { rot: 0, depth: 0 },
+  scale: { rot: 3, depth: 1 },
+  segments: { rot: -5, depth: 2 },
+  cells: { rot: 7, depth: 3 },
+  orbit: { rot: 14, depth: 4 },
+  mech: { rot: -11, depth: 5 },
+  beam: { rot: 52, depth: 5 },
+  bars: { rot: 0, depth: 6 },
+  chamber: { rot: 0, depth: 6 },
+  iris: { rot: 2, depth: 7 },
+  filament: { rot: -34, depth: 8 },
 } as const;
 type LayerId = keyof typeof LAYERS;
+
+function Layer({ id, children, under }: { id: LayerId; children?: ReactNode; under?: boolean }) {
+  return (
+    <span className="rx-layer" data-layer={id} data-under={under}>
+      {children !== undefined && (
+        <svg viewBox="0 0 600 600" focusable="false">
+          {children}
+        </svg>
+      )}
+    </span>
+  );
+}
 
 interface Props {
   state: VoiceState;
@@ -84,95 +104,99 @@ interface Props {
 }
 
 export function UltronCore({ state, engine, reducedMotion, parallax, density, onActivate }: Props) {
-  const uid = useId().replace(/:/g, "");
   const rootRef = useRef<HTMLButtonElement>(null);
   const particles = useMemo(() => makeParticles(COUNTS[density]), [density]);
-  const stateRef = useRef(state);
   const pointer = useRef({ x: 0, y: 0 });
-
-  // Smoothed animation values, mutated in the rAF loop (no React re-render per frame).
-  const cur = useRef({ speed: 0.3, glow: 0.3, orb: 0.9, accent: 0.15, spread: 1, lvl: 0, px: 0, py: 0 });
-  const angles = useRef<Record<string, number>>({});
-
-  useEffect(() => {
-    stateRef.current = state;
-  }, [state]);
+  // Smoothed values, mutated in the rAF loop (no React re-render per frame).
+  const cur = useRef({ speed: 0.3, glow: 0.34, iris: 0.34, beam: 0.35, lvl: 0, px: 0, py: 0 });
+  const angles = useRef<Partial<Record<LayerId, number>>>({});
 
   useEffect(() => {
     const root = rootRef.current;
     if (!root) return;
-    const layerEls = new Map<LayerId, { outer: SVGGElement; inner: SVGGElement | null }>();
-    root.querySelectorAll<SVGGElement>("[data-layer]").forEach((outer) => {
-      const id = outer.dataset.layer as LayerId;
-      layerEls.set(id, { outer, inner: outer.querySelector<SVGGElement>("[data-rot]") });
-    });
+    const layers = [...root.querySelectorAll<HTMLElement>("[data-layer]")].map((el) => [el.dataset.layer as LayerId, el] as const);
+    const blades = [...root.querySelectorAll<SVGGElement>("[data-blade]")];
+    const bars = [...root.querySelectorAll<SVGLineElement>("[data-bar]")];
+    const spectrum = new Uint8Array(256);
+    const history = new Float32Array(BARS / 2);
+    const smooth = new Float32Array(BARS / 2);
+    const c = cur.current;
+    const t = TARGETS[state];
+    const audio = state === "LISTENING" ? "input" : state === "SPEAKING" ? "output" : null;
 
-    const setVars = (c: typeof cur.current) => {
+    const paint = (moving: boolean) => {
       root.style.setProperty("--glow", c.glow.toFixed(3));
-      root.style.setProperty("--accent", c.accent.toFixed(3));
       root.style.setProperty("--lvl", c.lvl.toFixed(3));
-    };
-    const place = (c: typeof cur.current, motion: boolean) => {
-      for (const [id, { outer, inner }] of layerEls) {
+      root.style.setProperty("--beam", (moving ? c.beam : 0).toFixed(3));
+      for (const [id, el] of layers) {
         const L = LAYERS[id];
-        const isOrb = id === "orb";
-        const s = (isOrb ? c.orb : c.spread) * (motion ? 1 + c.lvl * L.react : 1);
-        const tx = motion ? c.px * L.depth : 0;
-        const ty = motion ? c.py * L.depth : 0;
-        outer.style.transform = `translate(${tx.toFixed(2)}px, ${ty.toFixed(2)}px) scale(${s.toFixed(4)})`;
-        if (inner && L.rot !== 0)
-          inner.setAttribute("transform", `rotate(${(motion ? (angles.current[id] ?? 0) : 0).toFixed(2)} 200 200)`);
+        const x = moving ? c.px * L.depth : 0;
+        const y = moving ? c.py * L.depth : 0;
+        const a = moving ? (angles.current[id] ?? 0) : 0;
+        el.style.transform = `translate(${x.toFixed(2)}px, ${y.toFixed(2)}px) rotate(${a.toFixed(2)}deg)`;
+      }
+      for (const blade of blades) blade.setAttribute("transform", `rotate(${(c.iris * -34).toFixed(2)} ${blade.dataset.blade})`);
+    };
+    const drawBars = () => {
+      for (let i = 0; i < bars.length; i++) {
+        const v = smooth[i < BARS / 2 ? i : BARS - 1 - i] ?? 0;
+        const [x, y] = at(141 + v * 46, (i * 360) / BARS);
+        bars[i]?.setAttribute("x2", String(x));
+        bars[i]?.setAttribute("y2", String(y));
+        bars[i]?.setAttribute("opacity", v < 0.01 ? "0" : String(r2(0.35 + v * 0.65)));
       }
     };
 
-    const c = cur.current;
+    // Leaving an audio state drops the audio visuals at once: nothing lingers after an interrupt.
+    if (!audio) c.lvl = 0;
+    if (state === "INTERRUPTED") Object.assign(c, { glow: t.glow, iris: t.iris, beam: 0 });
+    drawBars();
+
     if (reducedMotion) {
-      // Static pose: state is conveyed through light and colour only.
-      const t = TARGETS[stateRef.current];
-      Object.assign(c, { glow: t.glow, accent: t.accent, orb: t.orb, spread: 1, lvl: 0, px: 0, py: 0 });
-      setVars(c);
-      place(c, false);
+      // Static pose: state is conveyed through aperture, light and colour only.
+      Object.assign(c, { glow: t.glow, iris: t.iris, lvl: 0, px: 0, py: 0 });
+      paint(false);
       return;
     }
 
     let raf = 0;
     let last = performance.now();
+    let pushed = 0;
     const loop = (now: number) => {
       const dt = Math.min(0.05, (now - last) / 1000);
       last = now;
-      const st = stateRef.current;
-      const t = TARGETS[st];
       const ease = (k: number) => 1 - Math.exp(-k * dt);
-
       const levels = engine.getLevels();
-      const lvlTarget =
-        st === "LISTENING" ? levels.input
-        : st === "SPEAKING" ? levels.output
-        : st === "THINKING" ? 0.3 + 0.22 * Math.sin(now / 160)
-        : st === "WAKE_DETECTED" ? 0.7
-        : 0;
+      const level = audio === "input" ? levels.input : audio === "output" ? levels.output : 0;
 
       c.speed += (t.speed - c.speed) * ease(3);
       c.glow += (t.glow - c.glow) * ease(4);
-      c.accent += (t.accent - c.accent) * ease(3);
-      c.orb += (t.orb - c.orb) * ease(5);
-      c.spread += (t.spread - c.spread) * ease(4);
-      c.lvl += (lvlTarget - c.lvl) * ease(lvlTarget > c.lvl ? 22 : 7);
-      const pt = parallax ? pointer.current : { x: 0, y: 0 };
-      c.px += (pt.x - c.px) * ease(4);
-      c.py += (pt.y - c.py) * ease(4);
-
+      c.iris += (t.iris - c.iris) * ease(4);
+      c.beam += (t.beam - c.beam) * ease(4);
+      c.lvl += (level - c.lvl) * ease(level > c.lvl ? 22 : 8);
+      const p = parallax ? pointer.current : { x: 0, y: 0 };
+      c.px += (p.x - c.px) * ease(4);
+      c.py += (p.y - c.py) * ease(4);
       for (const id of Object.keys(LAYERS) as LayerId[])
         angles.current[id] = ((angles.current[id] ?? 0) + LAYERS[id].rot * c.speed * dt) % 360;
 
-      setVars(c);
-      place(c, true);
+      if (audio) {
+        if (engine.getSpectrum(audio, spectrum)) {
+          for (let i = 0; i < history.length; i++) history[i] = (spectrum[Math.floor((i / history.length) ** 1.5 * 110)] ?? 0) / 255;
+        } else if (now - pushed > 45) {
+          history.copyWithin(1, 0);
+          history[0] = level;
+          pushed = now;
+        }
+        for (let i = 0; i < smooth.length; i++) smooth[i] = (smooth[i] ?? 0) + ((history[i] ?? 0) - (smooth[i] ?? 0)) * 0.35;
+        drawBars();
+      }
+
+      paint(true);
       raf = requestAnimationFrame(loop);
     };
     raf = requestAnimationFrame(loop);
     return () => cancelAnimationFrame(raf);
-    // `state` is a dependency so the static reduced-motion pose re-applies on every state change;
-    // in animated mode the loop restarts cheaply and the smoothed values in `cur` carry over.
   }, [engine, reducedMotion, parallax, particles, state]);
 
   const onMove = (e: React.PointerEvent) => {
@@ -180,115 +204,124 @@ export function UltronCore({ state, engine, reducedMotion, parallax, density, on
     pointer.current = { x: ((e.clientX - r.left) / r.width) * 2 - 1, y: ((e.clientY - r.top) / r.height) * 2 - 1 };
   };
 
-  const id = (n: string) => `${n}-${uid}`;
-
   return (
-    <motion.button
+    <button
       ref={rootRef}
       type="button"
-      className="core"
+      className="reactor"
       data-state={state}
       aria-label={ARIA[state]}
       onClick={onActivate}
       onPointerMove={onMove}
       onPointerLeave={() => (pointer.current = { x: 0, y: 0 })}
-      initial={reducedMotion ? false : { opacity: 0, scale: 0.86 }}
-      animate={{ opacity: 1, scale: 1 }}
-      transition={{ duration: 1.1, ease: [0.16, 1, 0.3, 1] }}
     >
-      <span className="core-ambient" aria-hidden />
-      <span className="core-wave" aria-hidden />
-      <span className="core-wave" aria-hidden />
-      <span className="core-wave" aria-hidden />
+      <span className="rx" aria-hidden>
+        <span className="rx-halo" />
 
-      <svg viewBox="0 0 400 400" className="core-svg" aria-hidden focusable="false">
-        <defs>
-          <radialGradient id={id("orb")} cx="38%" cy="32%" r="75%">
-            <stop offset="0" stopColor="#ffd2d6" />
-            <stop offset="0.22" stopColor="#ff6071" />
-            <stop offset="0.55" stopColor="#ff3046" />
-            <stop offset="0.85" stopColor="#7d0d1c" />
-            <stop offset="1" stopColor="#2a0409" />
-          </radialGradient>
-          <radialGradient id={id("shell")} cx="50%" cy="50%" r="50%">
-            <stop offset="0.6" stopColor="#0a0b10" stopOpacity="0" />
-            <stop offset="1" stopColor="#ff3046" stopOpacity="0.16" />
-          </radialGradient>
-          <linearGradient id={id("arc")} x1="0" y1="0" x2="1" y2="1">
-            <stop offset="0" stopColor="#ff3046" />
-            <stop offset="1" stopColor="#ff7a86" />
-          </linearGradient>
-        </defs>
-
-        {/* outer tick ring */}
-        <g data-layer="tick" className="layer">
-          <g data-rot>
-            <circle cx="200" cy="200" r="186" className="ring-ticks" />
-            {[0, 90, 180, 270].map((a) => (
-              <line key={a} x1="200" y1="8" x2="200" y2="20" className="ring-major" transform={`rotate(${a} 200 200)`} />
-            ))}
-          </g>
-        </g>
-
-        {/* cyan segmented arcs */}
-        <g data-layer="arcs" className="layer accent-layer">
-          <g data-rot>
-            <circle cx="200" cy="200" r="166" className="ring-arcs" />
-          </g>
-        </g>
-
-        {/* node ring */}
-        <g data-layer="nodes" className="layer">
-          <g data-rot>
-            <circle cx="200" cy="200" r="146" className="ring-dash" />
-            {[0, 90, 180, 270].map((a) => (
-              <circle key={a} cx="200" cy="54" r="3.2" className="node" transform={`rotate(${a} 200 200)`} />
-            ))}
-          </g>
-        </g>
-
-        {/* hot red band */}
-        <g data-layer="band" className="layer">
-          <g data-rot>
-            <circle cx="200" cy="200" r="124" className="ring-band" stroke={`url(#${id("arc")})`} />
-          </g>
-        </g>
-
-        {/* hexagon */}
-        <g data-layer="hex" className="layer accent-layer">
-          <g data-rot>
-            <polygon points="200,106 281.4,153 281.4,247 200,294 118.6,247 118.6,153" className="hex" />
-            <polygon points="200,128 262.3,164 262.3,236 200,272 137.7,236 137.7,164" className="hex hex-inner" />
-          </g>
-        </g>
-
-        <circle cx="200" cy="200" r="78" fill={`url(#${id("shell")})`} className="core-shell" />
-
-        {/* particles: three orbital bands */}
-        {particles.map((band, bi) => (
-          <g key={bi} data-layer={`p${bi}`} className="layer">
-            <g data-rot>
-              {band.map((p, i) => (
-                <circle
-                  key={i}
-                  cx={p.x}
-                  cy={p.y}
-                  r={p.size}
-                  className={p.cyan ? "particle particle-cyan" : "particle"}
-                  style={{ animationDelay: `${p.delay}s` }}
-                />
-              ))}
+        <Layer id="housing">
+          <circle cx={C} cy={C} r="296" className="rx-hair" />
+          <circle cx={C} cy={C} r="284" className="rx-bezel" />
+          <circle cx={C} cy={C} r="276" className="rx-hair" />
+          {range(8).map((i) => (
+            <g key={i}>
+              <path d={sector(274, 298, i * 45 - 6, i * 45 + 6)} className="rx-clamp" />
+              <path d={arc(292, i * 45 - 3, i * 45 + 3)} className="rx-clamp-lamp" />
             </g>
-          </g>
-        ))}
+          ))}
+        </Layer>
 
-        {/* energy core */}
-        <g data-layer="orb" className="layer orb-layer">
-          <circle cx="200" cy="200" r="56" fill={`url(#${id("orb")})`} className="orb" />
-          <circle cx="200" cy="200" r="56" className="orb-rim" />
-          <circle cx="188" cy="186" r="14" className="orb-spec" />
-        </g>
-      </svg>
-    </motion.button>
+        <Layer id="scale">
+          <path d={ticks(180, 264, 270, 15, 255)} className="rx-ticks" />
+          {range(4).map((i) => (
+            <path key={i} d={`M${pt(252, i * 90)}L${pt(272, i * 90)}`} className="rx-index" />
+          ))}
+        </Layer>
+
+        <Layer id="segments">
+          {range(12).map((i) => (
+            <g key={i}>
+              <path d={sector(224, 248, i * 30 + 2, i * 30 + 28)} className="rx-segment" />
+              <path d={arc(242, i * 30 + 6, i * 30 + 24)} className="rx-hair" />
+              <path d={arc(230, i * 30 + 8, i * 30 + 22)} className="rx-lamp" style={{ animationDelay: `${r2(i * 0.12)}s` }} />
+            </g>
+          ))}
+        </Layer>
+
+        <Layer id="cells">
+          {range(48).map((i) => (
+            <path key={i} d={sector(212, 218, i * 7.5 + 1, i * 7.5 + 6)} className="rx-cell" style={{ animationDelay: `${r2(i * 0.05)}s` }} />
+          ))}
+        </Layer>
+
+        <Layer id="orbit">
+          <circle cx={C} cy={C} r="200" className="rx-orbit" />
+          <circle cx={C} cy={C} r="188" className="rx-orbit rx-orbit-dash" />
+          {particles.map((p, i) => (
+            <circle key={i} cx={p.x} cy={p.y} r={p.size} className="rx-particle" style={{ animationDelay: `${p.delay}s` }} />
+          ))}
+        </Layer>
+
+        <Layer id="mech">
+          {range(3).map((i) => (
+            <g key={i}>
+              <path d={arc(170, i * 120 + 8, i * 120 + 92)} className="rx-arm" />
+              <path d={arc(170, i * 120 + 14, i * 120 + 86)} className="rx-arm-line" />
+              <path d={sector(160, 181, i * 120 + 96, i * 120 + 106)} className="rx-clamp" />
+            </g>
+          ))}
+          {range(6).map((i) => (
+            <path key={i} d={`M${pt(152, i * 60 + 30)}L${pt(206, i * 60 + 30)}`} className="rx-strut" />
+          ))}
+        </Layer>
+
+        <Layer id="beam" under />
+
+        <Layer id="bars">
+          {range(BARS).map((i) => {
+            const [x, y] = at(141, (i * 360) / BARS);
+            return <line key={i} data-bar x1={x} y1={y} x2={x} y2={y} className="rx-bar" opacity="0" />;
+          })}
+        </Layer>
+
+        <Layer id="chamber">
+          <circle cx={C} cy={C} r="138" className="rx-chamber-edge" />
+          <circle cx={C} cy={C} r="124" className="rx-chamber" />
+          <path d={ticks(72, 128, 134, 6, 126)} className="rx-ticks rx-ticks-warm" />
+        </Layer>
+
+        <span className="rx-core">
+          <span className="rx-plasma" />
+          <span className="rx-heart" />
+        </span>
+
+        <Layer id="filament">
+          {range(3).map((i) => (
+            <path key={i} d={arc(48 + i * 15, i * 118, i * 118 + 130 - i * 22)} className="rx-filament" />
+          ))}
+        </Layer>
+
+        <Layer id="iris">
+          <defs>
+            <clipPath id="rx-aperture">
+              <circle cx={C} cy={C} r="118" />
+            </clipPath>
+          </defs>
+          <g clipPath="url(#rx-aperture)">
+            {range(8).map((i) => {
+              const a = i * 45;
+              return (
+                <g key={i} data-blade={pt(122, a)}>
+                  <path d={`M${pt(122, a)}A122 122 0 0 1 ${pt(122, a + 64)}L${pt(16, a + 112)}Z`} className="rx-blade" />
+                  <path d={`M${pt(122, a)}L${pt(16, a + 112)}`} className="rx-blade-edge" />
+                </g>
+              );
+            })}
+          </g>
+          <circle cx={C} cy={C} r="119" className="rx-rim" />
+        </Layer>
+
+        <span className="rx-scanpulse" />
+      </span>
+    </button>
   );
 }

@@ -17,6 +17,7 @@ import { loadJson, removeKey, saveJson } from "@/services/storage";
 import type { HealthResponse } from "@/types/chat";
 import { addEntry, removeEntry, sanitizeEntries, togglePin, type MemoryEntry } from "./memory";
 import { DEFAULT_SETTINGS, sanitizeSettings, type AppSettings, type UiSettings } from "./settings";
+import { MAX_EVENTS, transitions, type EventKind, type SystemEvent } from "./telemetry";
 
 export type ViewId = "command" | "memory" | "voice" | "integrations" | "settings";
 export const VIEWS: readonly ViewId[] = ["command", "memory", "voice", "integrations", "settings"];
@@ -53,6 +54,10 @@ interface UltronContextValue {
   messages: UiMessage[];
   caption: { role: "user" | "model"; text: string } | null;
   clearConversation: () => void;
+  /** Lifecycle log for the instrument panels, newest last. Not persisted. */
+  events: SystemEvent[];
+  /** Epoch ms when the current voice session opened, or null. */
+  sessionStartedAt: number | null;
   memory: MemoryEntry[];
   pinMemory: (id: string) => void;
   deleteMemory: (id: string) => void;
@@ -89,6 +94,13 @@ export function UltronProvider({ children, engine: injected }: { children: React
   const [toast, setToast] = useState<Toast | null>(null);
   const [systemReduced, setSystemReduced] = useState(false);
   const toastId = useRef(0);
+  const [events, setEvents] = useState<SystemEvent[]>([]);
+  const [sessionStartedAt, setSessionStartedAt] = useState<number | null>(null);
+  const eventId = useRef(0);
+  const logEvent = useCallback((kind: EventKind, text: string) => {
+    const entry = { id: ++eventId.current, ts: Date.now(), kind, text };
+    setEvents((list) => [...list.slice(1 - MAX_EVENTS), entry]);
+  }, []);
 
   // ---- hydrate persisted state once on the client ----
   useEffect(() => {
@@ -157,9 +169,26 @@ export function UltronProvider({ children, engine: injected }: { children: React
     document.documentElement.dataset.motion = reducedMotion ? "reduced" : "full";
   }, [reducedMotion]);
 
+  // ---- engine state changes -> lifecycle log + session clock ----
+  useEffect(() => {
+    let prev = engine.getSnapshot();
+    return engine.subscribe(() => {
+      const next = engine.getSnapshot();
+      for (const t of transitions(prev, next)) logEvent(t.kind, t.text);
+      if (prev.sessionActive !== next.sessionActive) setSessionStartedAt(next.sessionActive ? Date.now() : null);
+      prev = next;
+    });
+  }, [engine, logEvent]);
+
   // ---- engine events -> conversation + memory ----
   useEffect(() => {
     return engine.onEvent((e) => {
+      // The log carries no message text, so it stays safe when transcripts are hidden.
+      if (e.type === "transcript" && e.final) logEvent(e.role === "user" ? "command" : "response", e.role === "user" ? "Command received" : "Response delivered");
+      else if (e.type === "wake") logEvent("wake", "Wake word detected");
+      else if (e.type === "error") logEvent("fault", e.error.message);
+      else if (e.type === "notice") logEvent("notice", e.message);
+
       if (e.type === "transcript") {
         if (!e.final) return setCaption({ role: e.role, text: e.text });
         setCaption(null);
@@ -176,7 +205,7 @@ export function UltronProvider({ children, engine: injected }: { children: React
         pushToast("notice", e.message);
       }
     });
-  }, [engine, pushToast]);
+  }, [engine, pushToast, logEvent]);
 
   // ---- health ----
   const refreshHealth = useCallback(() => {
@@ -238,6 +267,8 @@ export function UltronProvider({ children, engine: injected }: { children: React
       messages,
       caption,
       clearConversation: () => setMessages([]),
+      events,
+      sessionStartedAt,
       memory,
       pinMemory: (id) => setMemory((m) => togglePin(m, id)),
       deleteMemory: (id) => setMemory((m) => removeEntry(m, id)),
@@ -251,7 +282,7 @@ export function UltronProvider({ children, engine: injected }: { children: React
       dismissToast,
       pushToast,
     }),
-    [engine, voice, view, setView, settings, updateUi, updateVoice, resetSettings, setWakeWord, reducedMotion, messages, caption, memory, health, refreshHealth, toast, dismissToast, pushToast],
+    [engine, voice, view, setView, settings, updateUi, updateVoice, resetSettings, setWakeWord, reducedMotion, messages, caption, events, sessionStartedAt, memory, health, refreshHealth, toast, dismissToast, pushToast],
   );
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;

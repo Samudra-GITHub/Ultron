@@ -85,12 +85,12 @@ export function VoiceScreen() {
   return (
     <ScreenShell
       eyebrow="Voice Studio"
-      title="Tune how ULTRON hears and speaks"
+      title="Voice calibration station"
       lead="Test your microphone, pick a voice, and set the wake word. Everything here applies to the next utterance."
     >
       <div className="grid gap-5 lg:grid-cols-2">
         <Panel eyebrow="Input" title="Microphone" actions={<StatusChip tone={permTone}>{voice.mic.permission}</StatusChip>}>
-          <div className="my-3 rounded-xl border border-line bg-well p-3">
+          <div className="my-3 scope">
             <Waveform engine={engine} state={voice.state} source="input" reducedMotion={reducedMotion} height={64} />
           </div>
           <button type="button" className="chip-btn" onClick={() => void toggleMic()} aria-pressed={micTest} disabled={voice.sessionActive}>
@@ -176,7 +176,7 @@ export function VoiceScreen() {
               {testing ? "Stop" : "Play"}
             </button>
           </div>
-          <div className="mt-4 rounded-xl border border-line bg-well p-3">
+          <div className="mt-4 scope">
             <Waveform engine={engine} state="SPEAKING" source="output" reducedMotion={reducedMotion} height={56} />
           </div>
           {v.provider === "browser" && (
@@ -191,7 +191,7 @@ export function VoiceScreen() {
           actions={<StatusChip tone={voice.wakeWord.status === "listening" ? "signal" : caps.wakeWord ? "ok" : "off"}>{voice.wakeWord.status}{caps.wakeWord && !VERIFIED_ON_REAL_HARDWARE.wakeWord ? " · unverified" : ""}</StatusChip>}
         >
           {!caps.wakeWord && (
-            <p className="my-2 rounded-lg border border-line bg-well px-3 py-2.5 text-[13px] leading-snug text-mute">
+            <p className="my-2 border border-line bg-well px-3 py-2.5 text-[13px] leading-snug text-mute">
               {voice.wakeWord.reason ?? "Wake-word detection is unavailable."} These controls are saved now and handed to the engine
               when it connects. Nothing is detected or simulated until then.
             </p>

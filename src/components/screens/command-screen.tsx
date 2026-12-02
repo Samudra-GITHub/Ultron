@@ -6,169 +6,142 @@ import { STATE_LABEL, type VoiceState } from "@/contracts/voice";
 import { VERIFIED_ON_REAL_HARDWARE } from "@/contracts/verification";
 import { primaryAction } from "@/state/primary-action";
 import { useUltron } from "@/state/ultron-provider";
-import { Icon } from "../icons";
+import { Icon, type IconName } from "../icons";
 import { PrivacyBadge } from "../privacy-badge";
-import { TranscriptRail } from "../transcript-rail";
+import { AudioAnalysis, Diagnostics, HealthPanel, RoutingPanel, SessionMonitor, StateLadder, VoiceEnginePanel, WakePanel } from "../telemetry";
+import { CommandInput, TranscriptLog } from "../transcript-rail";
 import { UltronCore } from "../ultron-core";
-import { Waveform } from "../waveform";
 
 const HINT: Record<VoiceState, string> = {
-  STANDBY: "Press the core to begin a voice session.",
-  WAKE_DETECTED: "Wake word heard.",
-  LISTENING: "Speak naturally. English or Hinglish.",
-  THINKING: "Working on it.",
-  SPEAKING: "Press the core to interrupt.",
-  INTERRUPTED: "Stopped. Listening again.",
-  ERROR: "Something failed.",
+  STANDBY: "Activate the reactor to open a voice session.",
+  WAKE_DETECTED: "Wake phrase received.",
+  LISTENING: "Listening. English or Hinglish.",
+  THINKING: "Processing the request.",
+  SPEAKING: "Responding. Activate the reactor to interrupt.",
+  INTERRUPTED: "Output halted.",
+  ERROR: "A fault occurred.",
 };
+
+function Key({ icon, label, ...props }: { icon: IconName; label: string } & React.ButtonHTMLAttributes<HTMLButtonElement>) {
+  return (
+    <button type="button" className="key" {...props}>
+      <Icon name={icon} className="size-5" />
+      <span>{label}</span>
+    </button>
+  );
+}
 
 export function CommandScreen() {
   const { voice, engine, settings, reducedMotion, messages, caption, setWakeWord, setView } = useUltron();
-  const [railOpen, setRailOpen] = useState(false);
+  const [logOpen, setLogOpen] = useState(false);
   const { state, sessionActive, muted, wakeWord, capabilities } = voice;
   // Truth comes from the engine: a saved "enabled" preference is not the same as actually listening.
   const wakeOn = wakeWord.status === "listening";
 
-  // One primary verb at a time. Busy wins so typed replies (no voice session) can still be stopped.
+  // Busy wins so typed replies (no voice session) can still be stopped.
   const kind = primaryAction(state, sessionActive);
-  const primary =
-    kind === "interrupt"
-      ? { label: "Interrupt", icon: "stop" as const, run: () => engine.interrupt() }
-      : kind === "end"
-        ? { label: "End session", icon: "power" as const, run: () => engine.endSession() }
-        : { label: "Start session", icon: "mic" as const, run: () => void engine.startSession() };
+  const activate = () => (kind === "interrupt" ? engine.interrupt() : kind === "end" ? engine.endSession() : void engine.startSession());
 
   const hint = state === "ERROR" && voice.error ? voice.error.message : HINT[state];
   const lastModel = [...messages].reverse().find((m) => m.role === "model");
   const stageCaption = settings.ui.transcripts ? (caption?.text ?? (state === "SPEAKING" || state === "THINKING" ? lastModel?.text : undefined)) : undefined;
-  const wakeTone = wakeWord.status === "listening" ? "listening" : capabilities.wakeWord ? "ready" : "unavailable";
 
   return (
-    <motion.div
-      className="command"
-      initial={reducedMotion ? false : { opacity: 0 }}
-      animate={{ opacity: 1 }}
-      exit={{ opacity: 0 }}
-      transition={{ duration: 0.3 }}
-    >
-      <section className="stage" aria-label="ULTRON command core">
-        <header className="hud-top">
-          <div>
-            <div className="eyebrow">ULTRON / {voice.ready ? "online" : "initialising"}</div>
-            <div className="mt-1 h-9 overflow-hidden" aria-live="polite">
-              <AnimatePresence mode="wait" initial={false}>
-                <motion.div
-                  key={state}
-                  className="state-label"
-                  data-state={state}
-                  initial={reducedMotion ? false : { y: 18, opacity: 0 }}
-                  animate={{ y: 0, opacity: 1 }}
-                  exit={reducedMotion ? { opacity: 0 } : { y: -18, opacity: 0 }}
-                  transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
-                >
-                  {STATE_LABEL[state]}
-                </motion.div>
-              </AnimatePresence>
-            </div>
-          </div>
-          <div className="flex items-center gap-2">
-            <button type="button" className="chip-btn lg:hidden" onClick={() => setRailOpen(true)}>
-              <Icon name="chat" className="size-4" />
-              <span>Transcript{messages.length ? ` · ${messages.length}` : ""}</span>
-            </button>
-            <PrivacyBadge />
-          </div>
-        </header>
+    <motion.div className="command" initial={reducedMotion ? false : { opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.25 }}>
+      <header className="masthead">
+        <div className="brand">
+          <strong>ULTRON</strong>
+          <span>Reactor command</span>
+        </div>
+        <div className="masthead-state" data-state={state} aria-live="polite">
+          {STATE_LABEL[state]}
+        </div>
+        <div className="masthead-tools">
+          <button type="button" className="chip-btn" onClick={() => setLogOpen(true)}>
+            <Icon name="chat" className="size-4" />
+            <span>Transcript{messages.length ? ` · ${messages.length}` : ""}</span>
+          </button>
+          <PrivacyBadge />
+        </div>
+      </header>
 
-        <div className="core-wrap">
-          <UltronCore
-            state={state}
-            engine={engine}
-            reducedMotion={reducedMotion}
-            parallax={settings.ui.parallax}
-            density={settings.ui.particles}
-            onActivate={primary.run}
-          />
+      <section className="core-column" aria-label="ULTRON command core">
+        <div className="reactor-bay">
+          <UltronCore state={state} engine={engine} reducedMotion={reducedMotion} parallax={settings.ui.parallax} density={settings.ui.particles} onActivate={activate} />
         </div>
 
+        <StateLadder />
         <div className="readout">
           <p className="hint" data-error={state === "ERROR"}>
             {hint}
           </p>
-          <AnimatePresence mode="wait" initial={false}>
-            {stageCaption && (
-              <motion.p
-                key={stageCaption.slice(0, 24) + (caption ? "live" : "msg")}
-                className="stage-caption"
-                initial={reducedMotion ? false : { opacity: 0, y: 8 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0 }}
-                transition={{ duration: 0.25 }}
-              >
-                {stageCaption}
-              </motion.p>
-            )}
-          </AnimatePresence>
-          <Waveform engine={engine} state={state} reducedMotion={reducedMotion} className="mx-auto mt-3 max-w-md" height={44} />
+          <p className="stage-caption">{stageCaption}</p>
         </div>
 
-        <div className="controls" role="group" aria-label="Session controls">
-          <button
-            type="button"
-            className="ctl"
-            onClick={() => engine.setMuted(!muted)}
-            disabled={!sessionActive}
-            aria-pressed={muted}
-            aria-label={muted ? "Unmute microphone" : "Mute microphone"}
-            title={muted ? "Unmute microphone" : "Mute microphone"}
-          >
-            <Icon name={muted ? "micOff" : "mic"} />
-          </button>
-
-          <button type="button" className="ctl ctl-primary" data-active={sessionActive} onClick={primary.run} aria-label={primary.label} title={primary.label}>
-            <Icon name={primary.icon} className="size-6" />
-            <span>{primary.label}</span>
-          </button>
-
-          <button
-            type="button"
-            className="ctl"
-            data-tone={wakeTone}
-            onClick={() => (capabilities.wakeWord ? void setWakeWord(!wakeOn) : setView("integrations"))}
-            aria-pressed={capabilities.wakeWord ? wakeOn : undefined}
-            aria-label={capabilities.wakeWord ? "Toggle wake-word mode" : "Wake word unavailable: open integrations"}
-            title={capabilities.wakeWord ? "Toggle “Hey ULTRON” wake-word mode" : (wakeWord.reason ?? "Wake word unavailable")}
-          >
-            <Icon name="wake" />
-          </button>
+        <div className="deck">
+          <div className="keys" role="group" aria-label="Session controls">
+            <Key
+              icon={muted ? "micOff" : "mic"}
+              label={muted ? "Unmute" : "Mute"}
+              onClick={() => engine.setMuted(!muted)}
+              disabled={!sessionActive}
+              aria-pressed={muted}
+            />
+            <Key icon="stop" label="Interrupt" onClick={() => engine.interrupt()} disabled={kind !== "interrupt"} />
+            <button type="button" className="key key-primary" data-active={sessionActive} onClick={() => void engine.startSession()} disabled={sessionActive || kind !== "start"}>
+              <Icon name="mic" className="size-5" />
+              <span>{sessionActive ? "Session live" : "Start session"}</span>
+            </button>
+            <Key icon="power" label="End" onClick={() => engine.endSession()} disabled={!sessionActive} aria-label="End session" />
+            <Key
+              icon="wake"
+              label={capabilities.wakeWord ? "Wake" : "Wake n/a"}
+              onClick={() => (capabilities.wakeWord ? void setWakeWord(!wakeOn) : setView("integrations"))}
+              aria-pressed={capabilities.wakeWord ? wakeOn : undefined}
+              aria-label={capabilities.wakeWord ? "Toggle wake-word mode" : "Wake word unavailable: open integrations"}
+              title={capabilities.wakeWord ? "Toggle “Hey ULTRON” wake-word mode" : (wakeWord.reason ?? "Wake word unavailable")}
+            />
+          </div>
+          <CommandInput />
+          <p className="wake-note">
+            {capabilities.wakeWord
+              ? wakeOn
+                ? `Listening for “Hey ULTRON”${VERIFIED_ON_REAL_HARDWARE.wakeWord ? "." : " (unverified on real hardware)."}`
+                : "Wake word off."
+              : (wakeWord.reason ?? "Wake word unavailable.")}
+          </p>
         </div>
-        <p className="wake-note">
-          {capabilities.wakeWord
-            ? wakeOn
-              ? `Listening for “Hey ULTRON”${VERIFIED_ON_REAL_HARDWARE.wakeWord ? "." : " (unverified on real hardware)."}`
-              : "Wake word off."
-            : (wakeWord.reason ?? "Wake word unavailable.")}
-        </p>
       </section>
 
-      {/* desktop rail */}
-      <aside className="rail hidden lg:flex" aria-label="Transcript">
-        <TranscriptRail />
+      <aside className="column column-left" aria-label="Diagnostics">
+        <Diagnostics />
+        <AudioAnalysis />
+        <SessionMonitor />
+        <section className="mod mod-log" aria-label="Intelligence activity">
+          <TranscriptLog onExpand={() => setLogOpen(true)} />
+        </section>
       </aside>
 
-      {/* mobile drawer */}
+      <aside className="column column-right" aria-label="Telemetry">
+        <VoiceEnginePanel />
+        <WakePanel />
+        <RoutingPanel />
+        <HealthPanel />
+      </aside>
+
       <AnimatePresence>
-        {railOpen && (
+        {logOpen && (
           <motion.aside
-            className="drawer lg:hidden"
+            className="drawer"
             role="dialog"
             aria-label="Transcript"
-            initial={reducedMotion ? false : { y: "100%" }}
-            animate={{ y: 0 }}
-            exit={{ y: "100%" }}
-            transition={{ type: "spring", stiffness: 380, damping: 40 }}
+            onKeyDown={(e: React.KeyboardEvent) => e.key === "Escape" && setLogOpen(false)}
+            initial={reducedMotion ? false : { x: "100%" }}
+            animate={{ x: 0 }}
+            exit={{ x: "100%" }}
+            transition={{ duration: 0.28, ease: [0.16, 1, 0.3, 1] }}
           >
-            <TranscriptRail onClose={() => setRailOpen(false)} />
+            <TranscriptLog onClose={() => setLogOpen(false)} />
           </motion.aside>
         )}
       </AnimatePresence>

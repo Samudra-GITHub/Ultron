@@ -71,7 +71,7 @@ export function Slider({
         <label htmlFor={id} className="text-sm font-medium text-ink">
           {label}
         </label>
-        <output htmlFor={id} className="font-mono text-xs tabular-nums text-signal">
+        <output htmlFor={id} className="font-mono text-xs tabular-nums text-amber">
           {format ? format(value) : value}
         </output>
       </div>
@@ -192,7 +192,7 @@ export function Panel({
         <header className="mb-1 flex items-start justify-between gap-3">
           <div>
             {eyebrow && <div className="eyebrow">{eyebrow}</div>}
-            {title && <h2 className="font-display text-lg font-medium tracking-tight text-ink">{title}</h2>}
+            {title && <h2 className="panel-title">{title}</h2>}
           </div>
           {actions}
         </header>
@@ -219,17 +219,17 @@ export function ScreenShell({
   const { reducedMotion } = useUltron();
   return (
     <motion.div
-      className="mx-auto w-full max-w-5xl px-5 pb-32 pt-8 sm:px-8 sm:pt-12"
+      className="screen"
       initial={reducedMotion ? false : { opacity: 0, y: 14 }}
       animate={{ opacity: 1, y: 0 }}
       exit={reducedMotion ? { opacity: 0 } : { opacity: 0, y: -8 }}
       transition={{ duration: 0.38, ease: [0.16, 1, 0.3, 1] }}
     >
-      <header className="mb-8 flex flex-wrap items-end justify-between gap-4">
-        <div className="max-w-xl">
-          <div className="eyebrow">{eyebrow}</div>
-          <h1 className="mt-1 font-display text-3xl font-medium tracking-tight text-ink sm:text-4xl">{title}</h1>
-          <p className="mt-2 text-[15px] leading-relaxed text-mute">{lead}</p>
+      <header className="screen-head">
+        <div className="max-w-2xl">
+          <div className="eyebrow">ULTRON / {eyebrow}</div>
+          <h1>{title}</h1>
+          <p>{lead}</p>
         </div>
         {actions}
       </header>
