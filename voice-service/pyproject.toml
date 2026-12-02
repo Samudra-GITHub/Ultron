@@ -1,0 +1,30 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "ultron-voice"
+version = "0.1.0"
+description = "Local ULTRON voice service: microphone ownership and openWakeWord detection."
+requires-python = ">=3.12,<3.14"
+dependencies = [
+  "openwakeword==0.6.0",
+  "onnxruntime",
+  "numpy",
+  "sounddevice",
+  "websockets",
+  "pydantic>=2",
+]
+
+[project.optional-dependencies]
+dev = ["pytest"]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]
+markers = [
+  "model: needs the pinned openWakeWord model files (run scripts/fetch_models.py first)",
+]

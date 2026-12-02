@@ -1,0 +1,10 @@
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+*.egg-info/
+build/
+dist/
+# Downloaded by scripts/fetch_models.py; manifest.json (with pinned hashes) is the source of truth.
+models/*.onnx
+models/*.part
