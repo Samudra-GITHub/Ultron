@@ -72,7 +72,7 @@ Automated test success is not hardware verification. The two are reported separa
 Solid lines exist in code. Dashed lines and dashed boxes are not connected or not built.
 
 ```mermaid
-flowchart LR
+flowchart TB
     subgraph desktop["Electron desktop shell (planned)"]
         subgraph renderer["Next.js renderer (runs in a browser today)"]
             ui["Interface"]
